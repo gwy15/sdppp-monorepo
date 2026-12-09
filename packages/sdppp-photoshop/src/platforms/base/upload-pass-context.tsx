@@ -17,6 +17,7 @@ export type UploadPass = {
 };
 
 interface UploadPassContextType {
+  beginInputTransfer?: () => () => void;
   runUploadPassOnce: (pass: UploadPass) => Promise<string>;
   addUploadPass: (pass: UploadPass) => string;
   removeUploadPass: (pass: UploadPass) => void;
@@ -27,6 +28,7 @@ interface UploadPassContextType {
 const UploadPassContext = createContext<UploadPassContextType | undefined>(undefined);
 
 interface UploadPassProviderProps {
+  beginInputTransfer?: () => () => void;
   children: ReactNode;
   uploader: (uploadInput: UploadPassInput, signal?: AbortSignal) => Promise<string>;
 }
@@ -41,8 +43,26 @@ const uploadPassesStore = createStore<{
   abortControllers: {},
 }));
 
-export function UploadPassProvider({ children, uploader }: UploadPassProviderProps) {
+export function UploadPassProvider({ children, uploader, beginInputTransfer }: UploadPassProviderProps) {
+  async function executeUploadPass(pass: UploadPass, signal?: AbortSignal) {
+    const finishTransfer = beginInputTransfer?.();
+    try {
+      const uploadInput = await pass.getUploadFile(signal);
+      const fileURL = await uploader(uploadInput, signal);
+      if (!signal?.aborted) await pass.onUploaded?.(fileURL);
+      return fileURL;
+    } catch (error) {
+      if (!(signal && error instanceof Error && error.name === 'AbortError')) {
+        pass.onUploadError?.(error);
+      }
+      throw error;
+    } finally {
+      finishTransfer?.();
+    }
+  }
+
   const value: UploadPassContextType = {
+    beginInputTransfer,
     runUploadPassOnce: async (pass: UploadPass) => {
       if (!uploader) {
         throw new Error(t('upload_pass.error.uploader_missing', { defaultValue: 'Uploader not set' }));
@@ -50,37 +70,22 @@ export function UploadPassProvider({ children, uploader }: UploadPassProviderPro
       const runID = crypto.randomUUID?.() || `${Date.now()}-${Math.random()}`;
       const abortController = new AbortController();
 
-      const promise = new Promise<string>(async (resolve, reject) => {
-        try {
-          const uploadInput = await pass.getUploadFile(abortController.signal);
-          const fileURL = await uploader(uploadInput, abortController.signal);
-          if (pass.onUploaded && !abortController.signal.aborted) {
-            await pass.onUploaded(fileURL);
-          }
-          resolve(fileURL);
-        } catch (error) {
-          if (error instanceof Error && error.name === 'AbortError') {
-            reject(error);
-          } else {
-            pass.onUploadError?.(error);
-            reject(error);
-          }
-        } finally {
-          uploadPassesStore.setState(state => {
-            delete state.runningUploadPasses[runID];
-            delete state.abortControllers[runID];
-            return state;
-          });
-        }
-      });
-
+      const promise = executeUploadPass(pass, abortController.signal);
       uploadPassesStore.setState(state => {
         state.runningUploadPasses[runID] = promise;
         state.abortControllers[runID] = abortController;
         return state;
       });
 
-      return await promise;
+      try {
+        return await promise;
+      } finally {
+        uploadPassesStore.setState(state => {
+          delete state.runningUploadPasses[runID];
+          delete state.abortControllers[runID];
+          return state;
+        });
+      }
     },
     addUploadPass: (pass: UploadPass) => {
       const passId = crypto.randomUUID?.() || `${Date.now()}-${Math.random()}`;
@@ -110,19 +115,7 @@ export function UploadPassProvider({ children, uploader }: UploadPassProviderPro
       if (!uploader) {
         throw new Error(t('upload_pass.error.uploader_missing', { defaultValue: 'Uploader not set' }));
       }
-      const promisesFromUploadPasses = uploadPassesStore.getState().uploadPasses.map(async pass => {
-        try {
-          const uploadInput = await pass.getUploadFile();
-          const fileURL = await uploader(uploadInput);
-          if (pass.onUploaded) {
-            await pass.onUploaded(fileURL);
-          }
-          return fileURL;
-        } catch (error) {
-          pass.onUploadError?.(error);
-          throw error;
-        }
-      });
+      const promisesFromUploadPasses = uploadPassesStore.getState().uploadPasses.map(pass => executeUploadPass(pass));
       const promisesFromRunningUploadPasses = Object.values(uploadPassesStore.getState().runningUploadPasses);
       await Promise.all([...promisesFromUploadPasses, ...promisesFromRunningUploadPasses]);
     },

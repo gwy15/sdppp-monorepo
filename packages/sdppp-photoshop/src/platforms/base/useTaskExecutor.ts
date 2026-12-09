@@ -5,6 +5,7 @@ import { MainStore } from '../../tsx/App.store';
 import { useTaskExecutionStore } from './taskExecutionStore';
 
 export interface UseTaskExecutorOptions {
+    canSubmit?: () => boolean;
     onImagesReceived?: () => void;
     selectedModel: string;
     currentValues: any;
@@ -23,6 +24,7 @@ export function useTaskExecutor({
     runningTasks,
     beforeCreateTaskHook,
     templateCancelable,
+    canSubmit,
     onImagesReceived,
 }: UseTaskExecutorOptions) {
     // 🎯 使用独立的 store，不触发组件重渲染
@@ -106,6 +108,7 @@ export function useTaskExecutor({
 
     // 任务执行逻辑
     const handleRun = async () => {
+        if (canSubmit && !canSubmit()) return;
         setRunError('');
         setProgressMessage(t('task.waiting_upload'));
         setIsRunning(true);
@@ -190,6 +193,7 @@ export function useTaskExecutor({
         });
         
         try {
+            if (canSubmit && !canSubmit()) return;
             const task = await createTask(selectedModel, finalValues);
 
             setCurrentTask(task);

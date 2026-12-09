@@ -131,7 +131,7 @@ export const useImageUploadWorkflow = ({
     boundaryUri?: string | null;
   } | null>(null);
 
-  const { addUploadPass, removeUploadPass, runUploadPassOnce } = useWidgetUploadPassHandlers();
+  const { beginInputTransfer, addUploadPass, removeUploadPass, runUploadPassOnce } = useWidgetUploadPassHandlers();
   const autoUploadPassRef = useRef<{ pass: WidgetUploadPass } | null>(null);  const autoUploadInFlightRef = useRef<boolean>(false);
   const lastResolvedHandleRef = useRef<ResourceHandle | null>(null);
   const preparedContentResourceRef = useRef<string | null>(null);
@@ -426,14 +426,16 @@ export const useImageUploadWorkflow = ({
       operation: () => Promise<T>,
       options?: { message?: string },
     ): Promise<T> => {
+      const finishTransfer = beginInputTransfer?.();
       beginCustomUploading(options?.message ?? null);
       try {
         return await operation();
       } finally {
+        finishTransfer?.();
         endCustomUploading();
       }
     },
-    [beginCustomUploading, endCustomUploading],
+    [beginInputTransfer, beginCustomUploading, endCustomUploading],
   );
 
   const createUploadPass = useCallback(
@@ -879,8 +881,10 @@ export const useImageUploadWorkflow = ({
             }
           : undefined;
       const docSnapshot = syncDocScopedUrisIfNeeded();
-      const resource = await withUploadIndicator(() => sync(nextOverrides ?? undefined, docSnapshot));
-      await handleResourceUpload(resource);
+      await withUploadIndicator(async () => {
+        const resource = await sync(nextOverrides ?? undefined, docSnapshot);
+        await handleResourceUpload(resource);
+      });
     } catch (_error) {
       // ignore errors after best-effort flush
     }

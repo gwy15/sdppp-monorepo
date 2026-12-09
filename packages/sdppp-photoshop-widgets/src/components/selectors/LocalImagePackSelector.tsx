@@ -56,7 +56,7 @@ export const LocalImagePackSelector: React.FC<LocalImagePackSelectorProps> = ({
   const dropOverlayBorder = useMemo(() => withAlpha(token.colorPrimary, 0.55), [token.colorPrimary]);
   const dropOverlayText = token.colorText;
   const selectLocalImages = useLocalImagePackSelection();
-  const { runUploadPassOnce } = useWidgetUploadPassHandlers();
+  const { beginInputTransfer, runUploadPassOnce } = useWidgetUploadPassHandlers();
   const actions = usePhotoshopWidgetActions();
   const workBoundaryUri = useWorkBoundary();
   const {
@@ -205,16 +205,19 @@ export const LocalImagePackSelector: React.FC<LocalImagePackSelectorProps> = ({
       setUploadErrorMessage(null);
       setUploadStatus('uploading');
       setUploadProgress({ current: 0, total: 0 });
+      const finishTransfer = beginInputTransfer?.();
       try {
         const selection = await resolver();
         await processSelection(selection);
       } catch (error) {
         recordUploadError(error);
       } finally {
+        finishTransfer?.();
         setUploadStatus(prev => (prev === 'error' ? 'error' : 'idle'));
       }
     },
     [
+      beginInputTransfer,
       processSelection,
       recordUploadError,
       setUploadErrorMessage,
@@ -422,13 +425,15 @@ export const LocalImagePackSelector: React.FC<LocalImagePackSelectorProps> = ({
     setUploadStatus('uploading');
     setUploadProgress({ current: 0, total: 1 });
 
+    const finishTransfer = beginInputTransfer?.();
+    let resource = '';
     try {
       const result = await actions['resource.file.combineByCBM']({
         contentUri: resolvedContentUri,
         boundaryUri: resolvedBoundaryUri,
       });
 
-      const resource = typeof result?.resource === 'string' ? result.resource.trim() : '';
+      resource = typeof result?.resource === 'string' ? result.resource.trim() : '';
       const reportedError =
         typeof result?.error === 'string' && result.error.trim().length > 0
           ? result.error.trim()
@@ -490,12 +495,14 @@ export const LocalImagePackSelector: React.FC<LocalImagePackSelectorProps> = ({
     } catch (error) {
       recordUploadError(error);
     } finally {
-      releaseResourceHandle(resource);
+      finishTransfer?.();
+      if (resource) releaseResourceHandle(resource);
       setPendingItems(curr => curr.filter(entry => entry.id !== placeholderId));
       setUploadStatus(prev => (prev === 'error' ? 'error' : 'idle'));
     }
   }, [
     actions,
+    beginInputTransfer,
     canvasFetchErrorLabel,
     emitValue,
     recordUploadError,

@@ -9,6 +9,7 @@ import Link from 'antd/es/typography/Link';
 import { CircleStop, HelpCircle } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useStore } from 'zustand';
+import { beginInputTransfer, inputsReady, usePendingInputTransfers } from './input-transfers';
 import { SimpleWorkflowControlPanel } from '../../_comfy_frontend/renderer/components/workflow-detail/components/SimpleWorkflowControlPanel';
 import { ModelSelector } from '../../base/components/ModelSelector';
 import '../../base/styles/workflow-controls.less';
@@ -224,6 +225,7 @@ function RunningHubRendererModels() {
 
     return (
         <UploadPassProvider
+            beginInputTransfer={beginInputTransfer}
             uploader={async (uploadInput, signal) => {
                 if (uploadInput.type !== 'resource') {
                     throw new Error(t('upload_pass.error.unsupported_type', {
@@ -277,10 +279,12 @@ function RunningHubRendererForm({
     const runningTasks = runninghubStore((state) => state.runningTasks);
     const appName = runninghubStore((state) => state.appName);
 
+    const inputsBusy = usePendingInputTransfers(count => count > 0);
     const runError = useTaskExecutionStore(state => state.runError);
     const progressMessage = useTaskExecutionStore(state => state.progressMessage);
 
     const { handleRun, handleCancel, isRunning, canCancel } = useTaskExecutor({
+        canSubmit: inputsReady,
         onImagesReceived: notifyOnImagesReceived,
         selectedModel: webappId,
         currentValues,
@@ -361,7 +365,7 @@ function RunningHubRendererForm({
             <SimpleWorkflowControlPanel
                 headerRight={undefined}
                 runTooltip={translate('runninghub.execute', { defaultMessage: 'Execute' })}
-                runDisabled={isRunning || loading || !webappId}
+                runDisabled={inputsBusy || isRunning || loading || !webappId}
                 onRun={() => {
                     prepareFunk();
                     return handleRun();

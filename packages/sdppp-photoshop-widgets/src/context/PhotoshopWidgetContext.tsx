@@ -158,6 +158,7 @@ export interface WidgetUploadPass {
 }
 
 export interface WidgetUploadPassHandlers {
+  beginInputTransfer?: () => () => void;
   runUploadPassOnce: (pass: WidgetUploadPass) => Promise<string>;
   addUploadPass: (pass: WidgetUploadPass) => string;
   removeUploadPass: (pass: WidgetUploadPass) => void;
