@@ -13,6 +13,7 @@ import { SimpleWorkflowControlPanel } from '../../_comfy_frontend/renderer/compo
 import { ModelSelector } from '../../base/components/ModelSelector';
 import '../../base/styles/workflow-controls.less';
 import { UploadPassProvider } from '../../base/upload-pass-context';
+import { prepareFunk, notifyOnImagesReceived } from '../funk';
 import { useTaskExecutor } from '../../base/useTaskExecutor';
 import { useTaskExecutionStore } from '../../base/taskExecutionStore';
 import { WidgetablePhotoshopProvider, createImageMaskWidgetRegistry } from '../../base/widgetable-photoshop';
@@ -280,6 +281,7 @@ function RunningHubRendererForm({
     const progressMessage = useTaskExecutionStore(state => state.progressMessage);
 
     const { handleRun, handleCancel, isRunning, canCancel } = useTaskExecutor({
+        onImagesReceived: notifyOnImagesReceived,
         selectedModel: webappId,
         currentValues,
         getCurrentValues: () => runninghubStore.getState().currentValues,
@@ -360,7 +362,10 @@ function RunningHubRendererForm({
                 headerRight={undefined}
                 runTooltip={translate('runninghub.execute', { defaultMessage: 'Execute' })}
                 runDisabled={isRunning || loading || !webappId}
-                onRun={handleRun}
+                onRun={() => {
+                    prepareFunk();
+                    return handleRun();
+                }}
                 cancelTooltip={translate('runninghub.stop_all', { defaultMessage: 'Stop' })}
                 canCancel={canCancel}
                 onCancel={handleCancel}

@@ -1,3 +1,6 @@
 [submodule "release-repos/sd-ppp"]
 	path = release-repos/sd-ppp
 	url = https://github.com/zombieyang/sd-ppp
+[submodule "packages/pptask"]
+	path = packages/pptask
+	url = https://github.com/sd-ppp/pptask.git

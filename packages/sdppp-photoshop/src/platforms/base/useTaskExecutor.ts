@@ -5,6 +5,7 @@ import { MainStore } from '../../tsx/App.store';
 import { useTaskExecutionStore } from './taskExecutionStore';
 
 export interface UseTaskExecutorOptions {
+    onImagesReceived?: () => void;
     selectedModel: string;
     currentValues: any;
     getCurrentValues?: () => any;
@@ -22,6 +23,7 @@ export function useTaskExecutor({
     runningTasks,
     beforeCreateTaskHook,
     templateCancelable,
+    onImagesReceived,
 }: UseTaskExecutorOptions) {
     // 🎯 使用独立的 store，不触发组件重渲染
     const setProgressMessage = useTaskExecutionStore(state => state.setProgressMessage);
@@ -231,6 +233,11 @@ export function useTaskExecutor({
                     setLastStartTime(0);
                     
                     // 将结果图片发送到预览区
+                    // Each run owns its notification, even when tasks overlap.
+                    let receivedImage = false;
+                    const downloadOptions = onImagesReceived && {
+                        onImageAppended() { receivedImage = true; }
+                    };
                     for (let i = 0; i < outputs.length; i++) {
                         const output = outputs[i];
                         console.log(`[TaskRouter] Processing image ${i + 1}/${outputs.length}, output:`, output);
@@ -250,7 +257,7 @@ export function useTaskExecutor({
                                 boundaryUri: boundaryUriAtStart,
                                 maskUri: maskFileResourceUri,
                                 maskHandle: null,
-                            });
+                            }, downloadOptions);
                             console.log(`[TaskRouter] Image ${i + 1}/${outputs.length} sent to preview`);
                         } catch (sendError: any) {
                             console.error('[TaskRouter] Failed to send image to preview:', sendError);
@@ -263,6 +270,8 @@ export function useTaskExecutor({
                         }
                     }
                     
+                    if (receivedImage) onImagesReceived?.();
+
                     // 🎯 清除进度消息
                     setProgressMessage('');
 

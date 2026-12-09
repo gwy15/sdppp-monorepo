@@ -68,11 +68,9 @@ async function getPixelsData({
         hasAlpha: true,
         sourceBounds: bounds,
         targetSize,
-        colorSpace: "RGB"
+        colorSpace: "RGB",
+        colorProfile: "sRGB IEC61966-2.1"
     };
-    if (document.mode !== constants.DocumentMode.RGB) {
-        Object.assign(options, { colorProfile: "sRGB IEC61966-2.1" });
-    }
     if (layer) options.layerID = layer.id;
     const pixels = await imaging.getPixels(options);
     const imageData = pixels.imageData;

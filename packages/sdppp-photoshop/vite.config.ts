@@ -1,3 +1,5 @@
+import { releaseConfig } from '../../build/public-ps/release-config.mjs';
+import { loadFunk } from '../../build/public-ps/funk.mjs';
 import { remoteConfigLoader } from '@sdppp/vite-remote-config-loader/vite';
 import react from '@vitejs/plugin-react';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync } from 'fs';
@@ -172,7 +174,7 @@ function copyPublicAssetsPlugin() {
 
 export default defineConfig({
   plugins: [react(), reactDevOnlyPlugin(), sdpppXPlugin(), moveScriptToBodyPlugin(), sdkPlugin(), copyPublicAssetsPlugin(),
-    remoteConfigLoader({
+    process.env.SDPPP_RELEASE_HTML ? releaseConfig(process.env.SDPPP_RELEASE_HTML) : remoteConfigLoader({
       configs: [
         {
           id: 'banners',
@@ -195,6 +197,7 @@ export default defineConfig({
     conditions: ['development', 'browser', 'module']
   },
   define: {
+    SDPPP_FUNK_WAV: JSON.stringify(loadFunk()),
     SDPPP_VERSION: readFileSync(resolve(import.meta.dirname, '../../release-repos/sd-ppp/sdppp_python/version2.txt'), 'utf-8').trim(),
   },
   base: './',

@@ -6,6 +6,29 @@ import { createFileResourceFromExternal } from '@sdppp/resourcing/src/@mainweb/f
 import { loadRemoteConfig } from '@sdppp/vite-remote-config-loader'
 import { buildBoundaryUri } from '@sdppp/resourcing/src/resource-uris'
 
+interface DownloadedPreview {
+    resource?: string
+    mimeType?: string
+    thumbnail?: string
+    width?: number
+    height?: number
+    url: string
+}
+
+type DownloadOptions = {
+    replaceExisting?: boolean
+    onImageAppended?: () => void
+}
+
+function isDownloadedImage(preview: DownloadedPreview): boolean {
+    if (!preview.resource) return false;
+    const mime = preview.mimeType?.split(';')[0].trim().toLowerCase();
+    if (mime && mime !== 'application/octet-stream') return mime.startsWith('image/');
+    if (/\.(?:mp4|webm|mov|mkv|avi|mp3|wav|ogg)(?:[?#]|$)/i.test(preview.url)) return false;
+    return !!(preview.thumbnail || ((preview.width ?? 0) > 0 && (preview.height ?? 0) > 0)
+        || /\.(?:avif|bmp|gif|heic|heif|jpe?g|png|tiff?|webp)(?:[?#]|$)/i.test(preview.url));
+}
+
 export type SendMode = 'smartobject' | 'newdoc' | 'selection';
 type ProviderKey = keyof typeof import('../platforms').Providers;
 
@@ -40,7 +63,7 @@ export const MainStore = create<{
         boundaryUri?: string | null,
         maskUri?: string | null,
         maskHandle?: ResourceHandle | null
-    }, options?: { replaceExisting?: boolean }) => Promise<void>
+    }, options?: DownloadOptions) => Promise<void>
     deletePreviewImages: (keys: string[]) => Promise<void>
     setShowingPreview: (showing: boolean) => void
     setPreviewError: (error: string) => void
@@ -65,7 +88,7 @@ export const MainStore = create<{
             maskUri,
             maskHandle
         },
-        options?: { replaceExisting?: boolean }
+        options?: DownloadOptions
     ) => {
         const replaceExisting = options?.replaceExisting === true;
         const disposeHandle = (handle?: ResourceHandle | null) => {
@@ -136,6 +159,8 @@ export const MainStore = create<{
             previewError: '',
             previewImageList: replaceExisting ? [nextItem] : [...state.previewImageList, nextItem]
         }))
+
+        if (options?.onImageAppended && isDownloadedImage(nextItem)) options.onImageAppended()
 
         if (replaceExisting && previousItems.length) {
             for (const item of previousItems) {
