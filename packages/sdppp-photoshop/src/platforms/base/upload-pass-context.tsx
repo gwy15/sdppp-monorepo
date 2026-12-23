@@ -1,4 +1,4 @@
-import { createContext, ReactNode, useContext } from 'react';
+import { createContext, ReactNode, useContext, useState } from 'react';
 import { t } from '@sdppp/common';
 import { z } from 'zod';
 import { createStore } from 'zustand';
@@ -28,12 +28,13 @@ interface UploadPassContextType {
 const UploadPassContext = createContext<UploadPassContextType | undefined>(undefined);
 
 interface UploadPassProviderProps {
+  isolated?: boolean;
   beginInputTransfer?: () => () => void;
   children: ReactNode;
   uploader: (uploadInput: UploadPassInput, signal?: AbortSignal) => Promise<string>;
 }
 
-const uploadPassesStore = createStore<{
+const createPassStore = () => createStore<{
   uploadPasses: UploadPass[];
   runningUploadPasses: { [id: string]: Promise<string> };
   abortControllers: { [id: string]: AbortController };
@@ -43,7 +44,11 @@ const uploadPassesStore = createStore<{
   abortControllers: {},
 }));
 
-export function UploadPassProvider({ children, uploader, beginInputTransfer }: UploadPassProviderProps) {
+const sharedPassStore = createPassStore();
+
+export function UploadPassProvider({ children, uploader, beginInputTransfer, isolated }: UploadPassProviderProps) {
+  // Local-only captures must never consume another platform's queued uploads.
+  const [uploadPassesStore] = useState(() => isolated ? createPassStore() : sharedPassStore);
   async function executeUploadPass(pass: UploadPass, signal?: AbortSignal) {
     const finishTransfer = beginInputTransfer?.();
     try {

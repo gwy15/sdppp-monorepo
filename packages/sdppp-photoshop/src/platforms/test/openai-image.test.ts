@@ -13,6 +13,8 @@ function mockHost() {
 describe('GPT Image 2.6 official API', () => {
   it('offers optional references, all quality settings and both 4K presets', () => {
     const { schema, values } = describeOpenAIImage(model);
+    expect(schema.properties.images['x-component']).toBe('OpenAIReferences');
+    expect(values.images).toEqual([]);
     expect(schema.properties.images.required).not.toBe(true);
     expect(schema.properties.images['x-component-props'].maxCount).toBe(16);
     expect(schema.properties.quality.enum.map((item: {value: string}) => item.value)).toEqual(['low', 'medium', 'high', 'xhigh', 'max']);

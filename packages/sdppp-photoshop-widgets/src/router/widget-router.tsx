@@ -81,7 +81,8 @@ const renderSelector = (
     case 'multi-image': {
       const maxCount = (widget as WidgetableImagesWidget).options?.maxCount ?? 1;
       value = value || [];
-      value = value.map(formatToString).filter(Boolean);
+      value = value.map(formatToString);
+      if (!extraOptions?.preserveEmptySlots) value = value.filter(Boolean);
       return (
         <MultiImageSelector
           widgetableId={fieldInfo.id}

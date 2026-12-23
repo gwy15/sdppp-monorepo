@@ -1,5 +1,5 @@
 import { SDPPPCustomAPI, type CustomAPIFormat } from "../client";
-import { DEFAULT_OPENAI_IMAGE_MODEL, OPENAI_IMAGE_BASE_URL } from "../openai-image";
+import { DEFAULT_OPENAI_IMAGE_MODEL, OPENAI_IMAGE_BASE_URL, OPENAI_IMAGE_MODELS } from "../openai-image";
 import { BaseStoreState, createBaseStore, createTask as createBaseTask } from "../../base/BaseStore";
 
 // CustomAPI（Google/OpenAI）特有的状态接口
@@ -12,6 +12,19 @@ interface CustomAPIStoreState extends BaseStoreState<SDPPPCustomAPI> {
     setApiKey: (apiKey: string) => void
     setOpenAIImageApiKey: (apiKey: string) => void
     setBaseURL: (baseURL: string) => void
+}
+
+// UXP image handles cannot survive a Photoshop restart. Preserve the rest of
+// each model's form while keeping live references intact in the current session.
+function withoutSessionImages(values: CustomAPIStoreState['allValues']) {
+    let result = values;
+    for (const { value: model } of OPENAI_IMAGE_MODELS) {
+        const fields = values[model];
+        if (!Array.isArray(fields?.images) || !fields.images.length) continue;
+        if (result === values) result = { ...values };
+        result[model] = { ...fields, images: [] };
+    }
+    return result;
 }
 
 // 创建CustomAPI store
@@ -37,9 +50,10 @@ export const customapiStore = createBaseStore<SDPPPCustomAPI, CustomAPIStoreStat
     (state) => ({
         format: state.format,
         apiKey: state.apiKey,
+        openaiImageApiKey: state.openaiImageApiKey.trim(),
         baseURL: state.baseURL,
         selectedModel: state.selectedModel,
-        allValues: state.allValues,
+        allValues: withoutSessionImages(state.allValues),
     })
 );
 
@@ -64,12 +78,17 @@ async function resetClient(state: CustomAPIStoreState, prevState: CustomAPIStore
             // sdpppSDK.logger('registerProxyDomains', state.baseURL.split('/').filter(Boolean)[1]);
             const client = new SDPPPCustomAPI({ apiKey: state.apiKey, baseURL: state.baseURL, format: state.format });
             customapiStore.setState({ client });
-        } else {
-            // Missing required params, clear client
-            customapiStore.setState({ client: null as any });
+        } else if (state.client) {
+            // Avoid writing empty defaults while Photoshop is still reading storage.
+            customapiStore.setState({ client: null });
         }
     }
 }
+// Remove stale handles saved by previous releases on the first load.
+customapiStore.persist.onFinishHydration(state => {
+    const cleaned = withoutSessionImages(state.allValues);
+    if (cleaned !== state.allValues) state.setAllValues(cleaned);
+});
 customapiStore.subscribe(resetClient);
 resetClient(customapiStore.getState(), {} as any);
 

@@ -23,7 +23,7 @@
 
 在 Photoshop 插件选择 **Google/OpenAI → OpenAI GPT Image 2.6**。这一模式固定直连 `https://api.openai.com/v1`，不使用 SDPPP 赞助者积分或第三方中转地址。
 
-1. 在 [OpenAI API Keys](https://platform.openai.com/api-keys) 中选择拥有 API 额度的 Personal organization / project，创建 API Key；在插件的密码框输入。此模式的密钥仅保留在当前插件会话内，不写入原自定义接口的持久化配置。
+1. 在 [OpenAI API Keys](https://platform.openai.com/api-keys) 中选择拥有 API 额度的 Personal organization / project，创建 API Key；在插件的密码框输入。与 RunningHub 一样，密钥保存在 Photoshop 插件的本地存储中，未额外加密。重启后会自动读取。清空输入框即可删除保存的密钥。GPT Image 的密钥与其他自定义接口分开保存，仅用于 OpenAI 官方 API。
 2. 选择 Sunburst（细节/编辑）或 Flare（快速迭代）。输入提示词；参考图留空即文生图，添加一张或多张参考图即图生图/编辑（最多 16 张）。可以选择画布、选区或本地图片，沿用插件的现有图像资源选择器。单张参考图须为 PNG、JPEG 或 WebP；JSON 数据 URL 长度上限 20 MiB，超出需先缩小或压缩。
 3. 选择尺寸及画质，支持 4K 横图 `3840x2160` / 竖图 `2160x3840` 和 low/medium/high/xhigh/max。默认一张 `1024x1024`、high。点击运行后生成结果进入现有预览区，再按原流程导入 Photoshop。
 

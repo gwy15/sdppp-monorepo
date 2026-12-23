@@ -33,4 +33,20 @@ if (host.split(entry).length !== 2 || host.split(placement).length !== 2) throw 
 const helper = readFileSync(new URL('./place-managed.js', import.meta.url), 'utf8');
 host = host.replace(placement, 'await placeColorManagedImage(document2, fileEntry, placeEventParams);')
     .replace(entry, () => helper + '\n' + entry);
+
+// Selection composites only have metadata in resourceMap. Their full pixels
+// live in the Jimp cache, separate from both file bytes and preview thumbnails.
+const missingToken = '      return { error: "Invalid image token" };';
+const base64Start = host.indexOf('mcpMesh.implementAction("getImageBase64"');
+const base64End = host.indexOf('mcpMesh.implementAction("proxiedFetch"', base64Start);
+const fallback = host.indexOf(missingToken, base64Start);
+if (base64Start < 0 || fallback < base64Start || fallback >= base64End) {
+    throw new Error('Unexpected getImageBase64 implementation');
+}
+host = host.slice(0, fallback) + `      const cached = getJimpForResource(params.token);
+      if (cached && cached.image) {
+        const png = await cached.image.getBuffer(JimpMime.png);
+        return { base64: "data:image/png;base64," + Buffer.from(png).toString("base64"), mimeType: JimpMime.png };
+      }
+` + host.slice(fallback);
 writeFileSync(hostFile, host);

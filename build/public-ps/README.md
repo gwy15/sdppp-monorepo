@@ -22,7 +22,11 @@ retains the matching SDK, manifest and release configuration.
 
 link-host.mjs compiles getPixelsData from the public get-image.ts source and
 links it into the pinned UXP host. Photoshop supplies RGB pixels in sRGB at the
-document's native bit depth. Only the private importImageImpl placement call
-gets a behavior patch. For a supported raster in a tagged non-sRGB destination,
+document's native bit depth. getImageBase64 also reads full-resolution
+selection composites from the UXP image cache when no file bytes are present.
+Run `node build/public-ps/test-reference.mjs path/to/sdppp/photoshop.js` against
+the extracted package to verify cached and local images offline.
+
+The private importImageImpl placement call is patched for color management. For a supported raster in a tagged non-sRGB destination,
 Photoshop opens a temporary copy, interprets untagged RGB as sRGB and converts
 to the destination profile before placing an embedded smart object.

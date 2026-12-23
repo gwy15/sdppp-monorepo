@@ -158,7 +158,6 @@ export const zhCN = {
   'runninghub.error.upload_reason_unknown': '文件上传失败',
   'runninghub.error.upload_failed': 'uploadImage API 调用失败 - {{reason}}',
   'runninghub.error.services_unavailable': 'SDPPPX 服务不可用',
-  'customapi.openai_img_hint': '仅直连官方 API。密钥仅在本次会话中保留；参考图留空即为文生图，运行时按 API 用量计费。',
   'customapi.error.no_image_returned': '未返回图片',
   'customapi.error.openai_api': 'OpenAI API 错误',
   'customapi.error.input_required': '需要提供图像和提示词',

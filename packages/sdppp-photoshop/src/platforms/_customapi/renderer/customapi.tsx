@@ -17,12 +17,12 @@ import {
 } from '@sdppp/formily-widgets';
 import { Alert, Flex, Input, Select, Spin } from 'antd';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
-import type { UploadPassInput } from '../../base/upload-pass-context';
-import { UploadPassProvider } from '../../base/upload-pass-context';
+import { UploadPassProvider, useUploadPasses } from '../../base/upload-pass-context';
+import { OpenAIReferences, beginReferenceTransfer, captureReference, useReferenceTransfers } from './OpenAIReferences';
 import { useTaskExecutionStore } from '../../base/taskExecutionStore';
 import { useTaskExecutor } from '../../base/useTaskExecutor';
 import './customapi.less';
-import { OPENAI_IMAGE_BASE_URL, OPENAI_IMAGE_MODELS } from '../openai-image';
+import { OPENAI_IMAGE_MODELS } from '../openai-image';
 import { createTask, customapiStore } from './customapi.store';
 import type { WorkflowStatusDescriptor } from '@sdppp/ui-library';
 import { SimpleWorkflowControlPanel } from '../../_comfy_frontend/renderer/components/workflow-detail/components/SimpleWorkflowControlPanel';
@@ -66,6 +66,7 @@ const SchemaField = createSchemaField({
         ArrayItems,
         'Input.TextArea': FormilyInput.TextArea,
         FormLayout,
+        OpenAIReferences,
         Upload: SdpppWidgetUploadSelectorRouter,
         UploadSelector: SdpppWidgetUploadSelectorRouter,
         DeferredUploadSelector: SdpppWidgetDeferredUploadSelector,
@@ -79,15 +80,8 @@ export default function CustomAPIRenderer({ showingPreview }: { showingPreview: 
         return resourceId;
     }, []);
 
-    const passthroughUpload = useCallback(
-        async (_uploadInput: UploadPassInput, _signal?: AbortSignal) => {
-            throw new Error('UploadPassProvider is not required for CustomAPI; use SdpppWidgetUploadSelector instead.');
-        },
-        [],
-    );
-
     return (
-        <UploadPassProvider uploader={passthroughUpload}>
+        <UploadPassProvider isolated uploader={captureReference} beginInputTransfer={beginReferenceTransfer}>
             <WrappedSdpppWidgetProvider uploadResource={uploadResource}>
                 <CustomApiContent showingPreview={showingPreview} />
             </WrappedSdpppWidgetProvider>
@@ -139,12 +133,9 @@ function CustomApiContent({ showingPreview }: { showingPreview: boolean }) {
                         value={format === 'openai-image' ? openaiImageApiKey : apiKey ?? ''}
                         onChange={(e) => (format === 'openai-image' ? setOpenAIImageApiKey : setApiKey)((e?.target?.value ?? '').toString())}
                     />
-                    {format === 'openai-image' ? <>
+                    {format === 'openai-image' ? (
                         <Select value={selectedModel} onChange={setSelectedModel} options={[...OPENAI_IMAGE_MODELS]} />
-                        <div style={{ fontSize: 12, color: 'var(--sdppp-host-text-color-secondary)' }}>
-                            {OPENAI_IMAGE_BASE_URL}<br />{t('customapi.openai_img_hint')}
-                        </div>
-                    </> : <Input
+                    ) : <Input
                         placeholder={format === 'google' ? 'gemini-2.5-flash-image-preview' : 'edits / generations / variations'}
                         value={selectedModel}
                         onChange={(e) => setSelectedModel(e.target.value)}
@@ -165,6 +156,8 @@ function CustomApiContent({ showingPreview }: { showingPreview: boolean }) {
 function CustomApiFormPanel() {
     const { t } = useTranslation();
     const { format, selectedModel } = customapiStore();
+    const { waitAllUploadPasses } = useUploadPasses();
+    const capturing = useReferenceTransfers(count => count > 0);
     const runningTasks = customapiStore((state) => state.runningTasks);
     const form = customapiFormStore(state => state.form);
     const currentValues = customapiFormStore(state => state.currentValues);
@@ -193,6 +186,10 @@ function CustomApiFormPanel() {
         createTask,
         runningTasks,
         beforeCreateTaskHook: (values) => {
+            // Keep empty slots in the UI so later references do not move on clear.
+            if (format === 'openai-image' && Array.isArray(values.images)) {
+                return { ...values, images: values.images.filter((image: unknown) => image !== '') };
+            }
             if (format === 'openai') {
                 return normalizeOpenAiInputs(values);
             }
@@ -202,6 +199,7 @@ function CustomApiFormPanel() {
         canSubmit: () => {
             const current = customapiStore.getState();
             const schemaState = customapiSchemaStore.getState();
+            if (format === 'openai-image' && useReferenceTransfers.getState() > 0) return false;
             return current.format === format && current.selectedModel === selectedModel && !!current.client &&
                 !schemaState.loadingSchema && !!schemaState.schema && !schemaState.schemaError &&
                 schemaState.metadata?.model === selectedModel.trim() && schemaState.metadata?.format === format;
@@ -211,6 +209,10 @@ function CustomApiFormPanel() {
     const handleRunWithSubmit = useCallback(async () => {
         if (!selectedModel) return;
         try {
+            if (format === 'openai-image') {
+                if (useReferenceTransfers.getState() > 0) return;
+                await waitAllUploadPasses();
+            }
             const submitResult = await form.submit();
             if (submitResult === false) {
                 return;
@@ -227,7 +229,7 @@ function CustomApiFormPanel() {
             const message = error instanceof Error ? error.message : String(error);
             useTaskExecutionStore.getState().setRunError(message);
         }
-    }, [form, handleRun, selectedModel]);
+    }, [form, format, handleRun, selectedModel, waitAllUploadPasses]);
 
     const translate = t as unknown as (key: string, options?: Record<string, unknown>) => string;
 
@@ -243,7 +245,7 @@ function CustomApiFormPanel() {
     return (
         <>
             <SimpleWorkflowControlPanel
-                headerCenter={(
+                headerCenter={format === 'openai-image' ? undefined : (
                     <Flex align="center" justify="center" style={{ width: '100%', color: 'var(--sdppp-host-text-color-secondary)', fontSize: 12 }}>
                         <span style={{ fontWeight: 500, marginRight: 6 }}>{translate('google.model_label', { defaultMessage: 'Model' })}:</span>
                         <span style={{ color: 'var(--sdppp-host-text-color)', fontWeight: 600 }}>
@@ -252,7 +254,7 @@ function CustomApiFormPanel() {
                     </Flex>
                 )}
                 runTooltip={translate('google.generate', { defaultMessage: 'Generate' })}
-                runDisabled={isRunning || !selectedModel || loadingSchema || !schema || !!schemaError || schemaMetadata?.model !== selectedModel.trim() || schemaMetadata?.format !== format}
+                runDisabled={(format === 'openai-image' && capturing) || isRunning || !selectedModel || loadingSchema || !schema || !!schemaError || schemaMetadata?.model !== selectedModel.trim() || schemaMetadata?.format !== format}
                 onRun={handleRunWithSubmit}
                 status={status}
             />

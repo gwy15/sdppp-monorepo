@@ -158,7 +158,6 @@ export const enUS = {
   'runninghub.error.upload_reason_unknown': 'File upload failed',
   'runninghub.error.upload_failed': 'uploadImage API failed - {{reason}}',
   'runninghub.error.services_unavailable': 'SDPPPX services are not available',
-  'customapi.openai_img_hint': 'Official API only. Key is kept for this session. Leave reference images empty for text-to-image. API charges apply when you run.',
   'customapi.error.no_image_returned': 'No image returned',
   'customapi.error.openai_api': 'OpenAI API error',
   'customapi.error.input_required': 'Image input and prompt are required',

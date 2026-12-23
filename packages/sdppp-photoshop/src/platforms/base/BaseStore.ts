@@ -54,7 +54,8 @@ export function createBaseStore<TClient extends Client<any>, TState extends Base
         storage: createJSONStorage(() => ({
             getItem: async (key) => {
                 const result = await sdpppSDK.plugins.photoshop.getStorage({ key });
-                return result.error ? null : result.value;
+                // Photoshop returns an empty string for missing keys, which isn't valid JSON.
+                return result.error || !result.value ? null : result.value;
             },
             setItem: async (key, value) => {
                 await sdpppSDK.plugins.photoshop.setStorage({ key, value });

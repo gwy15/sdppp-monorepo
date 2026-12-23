@@ -27,7 +27,7 @@ export function describeOpenAIImage(model: string) {
     properties: {
       images: {
         type: 'array', title: 'Reference images (optional)', 'x-decorator': 'FormItem',
-        'x-component': 'Upload', 'x-component-props': { variant: 'nomask', maxCount: 16 },
+        'x-component': 'OpenAIReferences', 'x-component-props': { maxCount: 16 },
       },
       prompt: {
         type: 'string', title: 'Prompt', required: true, 'x-decorator': 'FormItem',
