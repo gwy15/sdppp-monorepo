@@ -5,7 +5,9 @@ import { createInlineExecutor } from '@sdppp/pptask/executors/inline';
 import type { InlineExecutor } from '@sdppp/pptask/executors/inline';
 import { Client } from '../base/Client';
 import { Task } from '../base/Task';
-// GoogleGenAI and OpenAI moved to mesh actions
+import { describeOpenAIImage, runOpenAIImage } from './openai-image';
+export type CustomAPIFormat = 'google' | 'openai' | 'openai-image';
+// Legacy Google and OpenAI use mesh task actions
 
 // Gemini and OpenAI interfaces moved to mesh actions - keeping for compatibility
 export interface GeminiResult {
@@ -18,12 +20,12 @@ export interface GeminiResult {
 export class SDPPPCustomAPI extends Client<{
   apiKey: string
   baseURL: string
-  format: 'google' | 'openai'
+  format: CustomAPIFormat
 }> {
   private readonly inline: InlineExecutor;
   private readonly schemaCache = new Map<string, FormilySchema>();
 
-  constructor(config: { apiKey: string, baseURL: string, format: 'google' | 'openai' }) {
+  constructor(config: { apiKey: string, baseURL: string, format: CustomAPIFormat }) {
     super(config);
     this.inline = createInlineExecutor();
   }
@@ -33,6 +35,10 @@ export class SDPPPCustomAPI extends Client<{
     defaultInput: Record<string, any>,
     rawData: any
   }> {
+    if (this.config.format === 'openai-image') {
+      const { schema, values } = describeOpenAIImage(_model);
+      return { widgetableNodes: [], defaultInput: values, rawData: { schema, values, cancelable: false, metadata: { format: this.config.format, model: _model } } };
+    }
     const locator = this.buildLocator(_model);
     const describe = await this.inline.describe({ locator });
     const formSchema = describe.formSchema as FormilySchema;
@@ -51,7 +57,7 @@ export class SDPPPCustomAPI extends Client<{
         locator,
         schema: formSchema,
         values: mergedValues,
-        metadata: describe.metadata,
+        metadata: { ...describe.metadata, format: this.config.format, model: _model },
         cancelable: describe.cancelable,
       },
     };
@@ -68,6 +74,17 @@ export class SDPPPCustomAPI extends Client<{
       }
 
       const taskId = `${this.config.format}_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
+      if (this.config.format === 'openai-image') {
+        return new Task(taskId, {
+          handle: {
+            taskId,
+            promise: runOpenAIImage(sdpppSDK.plugins.photoshop, this.config.apiKey, model, input, signal),
+            cancelable: false,
+            cancel: async () => {},
+          },
+          attachReporter: task => { task.taskName = `OpenAI - ${model}`; task.metadata = { model }; },
+        });
+      }
       let taskResult: any = null;
       let remoteTaskId: string | null = null;
       let isCompleted = false;
@@ -199,7 +216,7 @@ export class SDPPPCustomAPI extends Client<{
     }
 
     const endpoint = normalizeOpenAIEndpoint(model);
-    return `openai://${endpoint}`;
+    return `openai:///${endpoint}`;
   }
 
   private buildPlatformConfig(): Record<string, any> {

@@ -15,6 +15,7 @@ export const useCustomApiSchemaForm = () => {
   const setSchemaError = customapiSchemaStore(state => state.setSchemaError);
   const setLoadingSchema = customapiSchemaStore(state => state.setLoadingSchema);
   const pendingModelRef = useRef<string | null>(null);
+  const loadSequence = useRef(0);
 
   useEffect(() => {
     if (typeof form.addEffects === 'function' && typeof form.removeEffects === 'function') {
@@ -44,12 +45,18 @@ export const useCustomApiSchemaForm = () => {
   }, [form, setCurrentValues]);
 
   const performLoadSchema = useCallback(async (model: string) => {
-    const client = customapiStore.getState().client;
+    const { client, format } = customapiStore.getState();
+    const sequence = ++loadSequence.current;
     if (!client) {
       pendingModelRef.current = model;
       return;
     }
 
+    const storedValues = customapiStore.getState().allValues[model];
+    const isCurrent = () => {
+      const current = customapiStore.getState();
+      return sequence === loadSequence.current && current.format === format && current.selectedModel.trim() === model;
+    };
     resetFormValues();
     setLoadingSchema(true);
     setSchemaError(null);
@@ -59,8 +66,8 @@ export const useCustomApiSchemaForm = () => {
 
     try {
       const result = await client.getNodes(model);
-      const storedValues = customapiStore.getState().allValues[model];
-      const values = storedValues ?? result.defaultInput ?? {};
+      if (!isCurrent()) return;
+      const values = { ...result.defaultInput, ...storedValues };
       const schema = result.rawData?.schema ?? null;
       const metadata = result.rawData?.metadata ?? null;
       const cancelable = result.rawData?.cancelable ?? null;
@@ -73,9 +80,9 @@ export const useCustomApiSchemaForm = () => {
       setCancelable(cancelable);
       customapiStore.getState().setSelectedModel(model);
     } catch (error: any) {
-      setSchemaError(error?.message ?? String(error));
+      if (isCurrent()) setSchemaError(error?.message ?? String(error));
     } finally {
-      setLoadingSchema(false);
+      if (isCurrent()) setLoadingSchema(false);
     }
   }, [form, resetFormValues, setCancelable, setCurrentValues, setLoadingSchema, setMetadata, setSchema, setSchemaError]);
 

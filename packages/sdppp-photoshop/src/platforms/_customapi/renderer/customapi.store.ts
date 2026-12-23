@@ -1,13 +1,16 @@
-import { SDPPPCustomAPI } from "../client";
+import { SDPPPCustomAPI, type CustomAPIFormat } from "../client";
+import { DEFAULT_OPENAI_IMAGE_MODEL, OPENAI_IMAGE_BASE_URL } from "../openai-image";
 import { BaseStoreState, createBaseStore, createTask as createBaseTask } from "../../base/BaseStore";
 
 // CustomAPI（Google/OpenAI）特有的状态接口
 interface CustomAPIStoreState extends BaseStoreState<SDPPPCustomAPI> {
-    format: 'google' | 'openai'
+    format: CustomAPIFormat
     apiKey: string
+    openaiImageApiKey: string
     baseURL: string
-    setFormat: (format: 'google' | 'openai') => void
+    setFormat: (format: CustomAPIFormat) => void
     setApiKey: (apiKey: string) => void
+    setOpenAIImageApiKey: (apiKey: string) => void
     setBaseURL: (baseURL: string) => void
 }
 
@@ -18,8 +21,16 @@ export const customapiStore = createBaseStore<SDPPPCustomAPI, CustomAPIStoreStat
     {
         format: 'google',
         apiKey: '',
+        openaiImageApiKey: '',
         baseURL: '',
-        setFormat: (format) => customapiStore.setState({ format }),
+        setFormat: (format) => {
+            const previous = customapiStore.getState();
+            if (format === previous.format) return;
+            const selectedModel = format === 'openai-image' ? DEFAULT_OPENAI_IMAGE_MODEL
+                : format === 'openai' ? 'edits' : 'gemini-2.5-flash-image-preview';
+            customapiStore.setState({ format, selectedModel });
+        },
+        setOpenAIImageApiKey: (apiKey) => customapiStore.setState({ openaiImageApiKey: apiKey ?? '' }),
         setApiKey: (apiKey) => customapiStore.setState({ apiKey: (apiKey ?? '').toString() }),
         setBaseURL: (baseURL) => customapiStore.setState({ baseURL: (baseURL ?? '').toString() }),
     },
@@ -36,10 +47,16 @@ export const customapiStore = createBaseStore<SDPPPCustomAPI, CustomAPIStoreStat
 async function resetClient(state: CustomAPIStoreState, prevState: CustomAPIStoreState) {
     const changed = (
         state.apiKey !== prevState.apiKey ||
+        state.openaiImageApiKey !== prevState.openaiImageApiKey ||
         state.baseURL !== prevState.baseURL ||
         state.format !== prevState.format
     );
     if (changed) {
+        if (state.format === 'openai-image') {
+            const apiKey = state.openaiImageApiKey.trim();
+            customapiStore.setState({ client: apiKey ? new SDPPPCustomAPI({ apiKey, baseURL: OPENAI_IMAGE_BASE_URL, format: state.format }) : null });
+            return;
+        }
         const hasKey = typeof state.apiKey === 'string' && state.apiKey.trim().length > 0;
         const hasBase = typeof state.baseURL === 'string' && state.baseURL.trim().length > 0;
         if (hasKey && hasBase) {

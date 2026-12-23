@@ -22,6 +22,7 @@ import { UploadPassProvider } from '../../base/upload-pass-context';
 import { useTaskExecutionStore } from '../../base/taskExecutionStore';
 import { useTaskExecutor } from '../../base/useTaskExecutor';
 import './customapi.less';
+import { OPENAI_IMAGE_BASE_URL, OPENAI_IMAGE_MODELS } from '../openai-image';
 import { createTask, customapiStore } from './customapi.store';
 import type { WorkflowStatusDescriptor } from '@sdppp/ui-library';
 import { SimpleWorkflowControlPanel } from '../../_comfy_frontend/renderer/components/workflow-detail/components/SimpleWorkflowControlPanel';
@@ -96,7 +97,7 @@ export default function CustomAPIRenderer({ showingPreview }: { showingPreview: 
 
 function CustomApiContent({ showingPreview }: { showingPreview: boolean }) {
     const { t } = useTranslation();
-    const { apiKey, setApiKey, baseURL, setBaseURL, format, setFormat, selectedModel, setSelectedModel } = customapiStore();
+    const { apiKey, setApiKey, baseURL, setBaseURL, format, setFormat, selectedModel, setSelectedModel, openaiImageApiKey, setOpenAIImageApiKey } = customapiStore();
     const client = customapiStore(state => state.client);
     const hasClient = Boolean(client);
     const { loadSchema } = useCustomApiSchemaForm();
@@ -104,7 +105,7 @@ function CustomApiContent({ showingPreview }: { showingPreview: boolean }) {
 
     useEffect(() => {
         const model = selectedModel.trim();
-        if (!client || !model) return;
+        if (!client || !model) { lastSchemaKeyRef.current = ''; return; }
         const schemaKey = `${format}:${model}`;
         if (lastSchemaKeyRef.current === schemaKey) return;
         lastSchemaKeyRef.current = schemaKey;
@@ -121,30 +122,36 @@ function CustomApiContent({ showingPreview }: { showingPreview: boolean }) {
                             onChange={(v) => setFormat(v as any)}
                             options={[
                                 { label: 'Google format', value: 'google' },
-                                { label: 'OpenAI format', value: 'openai' },
+                                { label: 'OpenAI format (legacy)', value: 'openai' },
+                                { label: 'OpenAI GPT Image 2.6', value: 'openai-image' },
                             ]}
-                            style={{ flex: 3 }}
+                            style={{ flex: format === 'openai-image' ? 1 : 3 }}
                         />
-                        <Input
+                        {format !== 'openai-image' && <Input
                             placeholder={t('google.baseurl_placeholder', 'Base URL')}
                             value={baseURL ?? ''}
                             onChange={(e) => setBaseURL((e?.target?.value ?? '').toString())}
                             style={{ flex: 7 }}
-                        />
+                        />}
                     </Flex>
                     <Password
                         placeholder={format === 'google' ? t('google.apikey_placeholder', 'Enter Google API Key') : 'Enter OpenAI API Key'}
-                        value={apiKey ?? ''}
-                        onChange={(e) => setApiKey((e?.target?.value ?? '').toString())}
+                        value={format === 'openai-image' ? openaiImageApiKey : apiKey ?? ''}
+                        onChange={(e) => (format === 'openai-image' ? setOpenAIImageApiKey : setApiKey)((e?.target?.value ?? '').toString())}
                     />
-                    <Input
-                        placeholder={format === 'google' ? 'gemini-2.5-flash-image-preview' : 'gpt-image-1'}
+                    {format === 'openai-image' ? <>
+                        <Select value={selectedModel} onChange={setSelectedModel} options={[...OPENAI_IMAGE_MODELS]} />
+                        <div style={{ fontSize: 12, color: 'var(--sdppp-host-text-color-secondary)' }}>
+                            {OPENAI_IMAGE_BASE_URL}<br />{t('customapi.openai_img_hint')}
+                        </div>
+                    </> : <Input
+                        placeholder={format === 'google' ? 'gemini-2.5-flash-image-preview' : 'edits / generations / variations'}
                         value={selectedModel}
                         onChange={(e) => setSelectedModel(e.target.value)}
                         autoCapitalize="none"
                         autoCorrect="off"
                         spellCheck={false}
-                    />
+                    />}
                 </Flex>
             ) : null}
 
@@ -163,6 +170,7 @@ function CustomApiFormPanel() {
     const currentValues = customapiFormStore(state => state.currentValues);
     const schema = customapiSchemaStore(state => state.schema);
     const schemaError = customapiSchemaStore(state => state.schemaError);
+    const schemaMetadata = customapiSchemaStore(state => state.metadata);
     const loadingSchema = customapiSchemaStore(state => state.loadingSchema);
     const progressMessage = useTaskExecutionStore(state => state.progressMessage);
     const runError = useTaskExecutionStore(state => state.runError);
@@ -191,6 +199,13 @@ function CustomApiFormPanel() {
             return values;
         },
         templateCancelable: false,
+        canSubmit: () => {
+            const current = customapiStore.getState();
+            const schemaState = customapiSchemaStore.getState();
+            return current.format === format && current.selectedModel === selectedModel && !!current.client &&
+                !schemaState.loadingSchema && !!schemaState.schema && !schemaState.schemaError &&
+                schemaState.metadata?.model === selectedModel.trim() && schemaState.metadata?.format === format;
+        },
     });
 
     const handleRunWithSubmit = useCallback(async () => {
@@ -237,7 +252,7 @@ function CustomApiFormPanel() {
                     </Flex>
                 )}
                 runTooltip={translate('google.generate', { defaultMessage: 'Generate' })}
-                runDisabled={isRunning || !selectedModel || loadingSchema || !schema || !!schemaError}
+                runDisabled={isRunning || !selectedModel || loadingSchema || !schema || !!schemaError || schemaMetadata?.model !== selectedModel.trim() || schemaMetadata?.format !== format}
                 onRun={handleRunWithSubmit}
                 status={status}
             />
