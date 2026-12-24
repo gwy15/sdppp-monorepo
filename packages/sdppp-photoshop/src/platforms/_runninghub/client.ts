@@ -30,6 +30,19 @@ export interface SDPPPRunningHubConfig {
   getSponsorTenantId?: () => string | null;
 }
 
+export class RunningHubAccountError extends Error {
+  constructor(readonly code: 332 | 806, readonly payload: unknown) {
+    super(t(code === 332 ? 'runninghub.error.user_not_found' : 'runninghub.error.key_user_not_found'));
+  }
+}
+
+// pptask returns a payload in the panel and may only forward the message through Photoshop.
+function accountError(error: any): RunningHubAccountError | undefined {
+  const payload = error?.payload ?? error;
+  const code = Number(payload?.code ?? String(error?.message).match(/\bcode=(332|806)\b/)?.[1]);
+  if (code === 332 || code === 806) return new RunningHubAccountError(code, payload);
+}
+
 export class SDPPPRunningHub extends Client<SDPPPRunningHubConfig> {
   private readonly inline: InlineExecutor;
   private readonly schemaCache = new Map<string, FormilySchema>();
@@ -130,6 +143,8 @@ export class SDPPPRunningHub extends Client<SDPPPRunningHubConfig> {
       const result = await response.json();
 
       if (result.code !== 0) {
+        const translated = accountError(result);
+        if (translated) throw translated;
         const reason =
           result.msg ||
           t('runninghub.error.account_status_reason_unknown', {
@@ -198,7 +213,7 @@ export class SDPPPRunningHub extends Client<SDPPPRunningHubConfig> {
     } catch (error: any) {
       log('getNodes exception', { webappId, error: error.message });
       console.error('Error fetching widgets:', error);
-      throw error;
+      throw this.isSponsorMode() ? error : accountError(error) ?? error;
     }
   }
 
@@ -319,7 +334,7 @@ export class SDPPPRunningHub extends Client<SDPPPRunningHubConfig> {
               const errorMessage = response?.error?.message || 'RunningHub task failed';
               const error = new Error(errorMessage);
               (error as any).payload = response?.error?.payload ?? response;
-              throw error;
+              throw accountError(error) ?? error;
             }
             remoteTaskId = response?.taskId ?? null;
             taskResult = response?.result ?? null;

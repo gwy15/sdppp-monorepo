@@ -1,5 +1,5 @@
-import { getCurrentLanguage } from "@sdppp/common";
-import { SDPPPRunningHub } from "../client";
+import { getCurrentLanguage, t } from "@sdppp/common";
+import { RunningHubAccountError, SDPPPRunningHub } from "../client";
 import type { RunningHubSite } from "../client";
 import { BaseStoreState, createBaseStore, AsyncOperationManager, createTask as createBaseTask } from "../../base/BaseStore";
 import { MainStore } from "../../../tsx/App.store";
@@ -36,6 +36,7 @@ interface RunningHubStoreState extends BaseStoreState<SDPPPRunningHub> {
     useSponsorDeduction: boolean
     webappId: string
     currentNodeInfoList: any[]
+    accountError: string
     accountStatus: {
         remainCoins: number
         remainPoint?: number | null
@@ -48,7 +49,6 @@ interface RunningHubStoreState extends BaseStoreState<SDPPPRunningHub> {
     setSite: (site: RunningHubSite) => void
     setUseSponsorDeduction: (useSponsorDeduction: boolean) => void
     setWebappId: (webappId: string) => void
-    setAccountStatus: (status: { remainCoins: number; remainPoint?: number | null; hasRemainPoint?: boolean; currentTaskCounts: number } | null) => void
     setAppName: (appName: string) => void
     addWebappHistory: (webappId: string, appName: string) => void
     removeWebappHistory: (webappId: string) => void
@@ -66,6 +66,7 @@ export const runninghubStore = createBaseStore<SDPPPRunningHub, RunningHubStoreS
         webappId: '',
         currentNodeInfoList: [],
         accountStatus: null,
+        accountError: '',
         appName: '',
         webappHistory: [],
         setApiKey: (apiKey) => {
@@ -108,11 +109,11 @@ export const runninghubStore = createBaseStore<SDPPPRunningHub, RunningHubStoreS
                 currentNodes: [],
                 currentNodeInfoList: [],
                 accountStatus: null,
+                accountError: '',
             });
         },
         setUseSponsorDeduction: (useSponsorDeduction) => runninghubStore.setState({ useSponsorDeduction }),
         setWebappId: (webappId) => runninghubStore.setState({ webappId }),
-        setAccountStatus: (accountStatus) => runninghubStore.setState({ accountStatus }),
         setAppName: (appName) => runninghubStore.setState({ appName }),
         addWebappHistory: (webappId, appName) => {
             const state = runninghubStore.getState();
@@ -147,145 +148,81 @@ export const runninghubStore = createBaseStore<SDPPPRunningHub, RunningHubStoreS
     })
 );
 
-// 客户端重置逻辑
-async function resetClient(state: RunningHubStoreState, prevState: RunningHubStoreState) {
-    const useSponsorDeduction = state.useSponsorDeduction;
-    const apiKeyChanged = state.apiKey !== prevState.apiKey;
-    const sponsorChanged = state.useSponsorDeduction !== prevState.useSponsorDeduction;
-    const siteChanged = state.site !== prevState.site;
+const asyncManager = new AsyncOperationManager();
+let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+let accountGeneration = 0;
 
-    if ((state.apiKey || useSponsorDeduction) && (apiKeyChanged || sponsorChanged || siteChanged || !state.client)) {
-        const client = new SDPPPRunningHub({
-            apiKey: state.apiKey,
-            site: state.site,
-            useSponsorDeduction: () => runninghubStore.getState().useSponsorDeduction,
-            getSponsorServices: () => sponsorAuthStore.getState().services,
-            getSponsorTenantId: () => sponsorAuthStore.getState().tenantId,
-        });
-        runninghubStore.setState({ client });
-
-        // 获取账户状态 - 使用 setTimeout 避免在同一个 setState 调用中再次调用 setState
-        setTimeout(async () => {
-            if (runninghubStore.getState().useSponsorDeduction) {
-                stopExecutingRefresh();
-                stopIdleRefresh();
-                runninghubStore.setState({ accountStatus: null });
-                return;
-            }
-            // 只有当runninghub是当前provider时才轮询账户状态
-            if (MainStore.getState().provider !== 'RunningHub') {
-                return;
-            }
-            
-            try {
-                const accountStatus = await client.getAccountStatus();
-                runninghubStore.setState({ accountStatus });
-                // 启动闲置状态刷新（如果没有运行任务）
-                if (runninghubStore.getState().runningTasks.length === 0) {
-                    startIdleRefresh();
-                }
-            } catch (error) {
-                console.error('Failed to fetch account status:', error);
-                runninghubStore.setState({ accountStatus: null });
-            }
-        }, 0);
-    } else if (!state.apiKey && !useSponsorDeduction && (prevState.apiKey || prevState.useSponsorDeduction || siteChanged || state.client)) {
-        // API key 被清空或切换站点后没有可用 key 时，停止所有刷新并清空账户状态
-        stopExecutingRefresh();
-        stopIdleRefresh();
-        runninghubStore.setState({ accountStatus: null, client: null });
-    }
+function nextDelay() {
+    return runninghubStore.getState().runningTasks.length ? 5000 : 30000;
 }
+
+// Schedule after completion so slow requests cannot overlap or overwrite a newer balance.
+function scheduleRefresh(delay: number) {
+    clearTimeout(refreshTimer);
+    refreshTimer = undefined;
+    const { client, useSponsorDeduction } = runninghubStore.getState();
+    if (!client || useSponsorDeduction || MainStore.getState().provider !== 'RunningHub') return;
+
+    const generation = accountGeneration;
+    refreshTimer = setTimeout(async () => {
+        refreshTimer = undefined;
+        try {
+            const accountStatus = await client.getAccountStatus();
+            if (generation !== accountGeneration) return;
+            runninghubStore.setState({ accountStatus, accountError: '' });
+        } catch (error) {
+            if (generation !== accountGeneration) return;
+            runninghubStore.setState({
+                accountStatus: null,
+                accountError: error instanceof RunningHubAccountError
+                    ? error.message
+                    : t('runninghub.error.balance_unavailable'),
+            });
+        }
+        if (generation === accountGeneration) scheduleRefresh(nextDelay());
+    }, delay);
+}
+
+function restartAccountRefresh(client: SDPPPRunningHub | null) {
+    ++accountGeneration;
+    runninghubStore.setState({ client, accountStatus: null, accountError: '' });
+    scheduleRefresh(0);
+}
+
+function resetClient(state: RunningHubStoreState, prevState = state) {
+    const sponsorChanged = state.useSponsorDeduction !== prevState.useSponsorDeduction;
+    const needsClient = !!state.apiKey || state.useSponsorDeduction;
+    if (state.apiKey === prevState.apiKey && !sponsorChanged &&
+        state.site === prevState.site && !!state.client === needsClient) return;
+
+    const client = needsClient ? new SDPPPRunningHub({
+        apiKey: state.apiKey,
+        site: state.site,
+        useSponsorDeduction: () => runninghubStore.getState().useSponsorDeduction,
+        getSponsorServices: () => sponsorAuthStore.getState().services,
+        getSponsorTenantId: () => sponsorAuthStore.getState().tenantId,
+    }) : null;
+    restartAccountRefresh(client);
+}
+
 runninghubStore.subscribe(resetClient);
-resetClient(runninghubStore.getState(), {} as any);
+resetClient(runninghubStore.getState());
 
-// 监控运行任务状态，自动管理账户状态刷新
-runninghubStore.subscribe((state, prevState) => {
-    // 当任务数量从0变为>0时，启动执行期间刷新，停止闲置刷新
-    if (prevState.runningTasks.length === 0 && state.runningTasks.length > 0) {
-        stopIdleRefresh();
-        startExecutingRefresh();
-    }
-    // 当任务数量从>0变为0时，启动闲置刷新，停止执行期间刷新
-    else if (prevState.runningTasks.length > 0 && state.runningTasks.length === 0) {
-        stopExecutingRefresh();
-        startIdleRefresh();
-    }
-
-    if (state.useSponsorDeduction !== prevState.useSponsorDeduction && state.webappId) {
-        const previousValues = state.currentValues;
-        void changeSelectedModel(state.webappId, { previousValues });
+MainStore.subscribe((state, prevState) => {
+    const { client } = runninghubStore.getState();
+    if (client && (state.provider === 'RunningHub') !== (prevState.provider === 'RunningHub')) {
+        restartAccountRefresh(client);
     }
 });
 
-// 异步操作管理器
-const asyncManager = new AsyncOperationManager();
-
-// 账户状态刷新定时器
-let executingRefreshInterval: NodeJS.Timeout | null = null;
-let idleRefreshInterval: NodeJS.Timeout | null = null;
-
-// 启动执行期间账户状态刷新（5秒间隔）
-function startExecutingRefresh() {
-    if (executingRefreshInterval) return; // 已经在运行中
-    
-    executingRefreshInterval = setInterval(async () => {
-        const state = runninghubStore.getState();
-        const { client, runningTasks } = state;
-        
-        // 只有在runninghub是当前provider、有运行任务且有客户端时才刷新
-        if (MainStore.getState().provider === 'RunningHub' && client && runningTasks.length > 0) {
-            try {
-                const accountStatus = await client.getAccountStatus();
-                runninghubStore.setState({ accountStatus });
-            } catch (error) {
-                console.error('Failed to refresh account status during task execution:', error);
-            }
-        } else {
-            // 没有运行任务或不是当前provider时停止执行期间刷新
-            stopExecutingRefresh();
-        }
-    }, 5000);
-}
-
-// 启动闲置状态账户状态刷新（30秒间隔）
-function startIdleRefresh() {
-    if (idleRefreshInterval) return; // 已经在运行中
-    
-    idleRefreshInterval = setInterval(async () => {
-        const state = runninghubStore.getState();
-        const { client, runningTasks } = state;
-        
-        // 只有在runninghub是当前provider、没有运行任务且有客户端时才刷新
-        if (MainStore.getState().provider === 'RunningHub' && client && runningTasks.length === 0) {
-            try {
-                const accountStatus = await client.getAccountStatus();
-                runninghubStore.setState({ accountStatus });
-            } catch (error) {
-                console.error('Failed to refresh account status during idle:', error);
-            }
-        } else {
-            // 有运行任务或不是当前provider时停止闲置刷新
-            stopIdleRefresh();
-        }
-    }, 30000);
-}
-
-// 停止执行期间刷新
-function stopExecutingRefresh() {
-    if (executingRefreshInterval) {
-        clearInterval(executingRefreshInterval);
-        executingRefreshInterval = null;
+runninghubStore.subscribe((state, prevState) => {
+    if (refreshTimer !== undefined && !!state.runningTasks.length !== !!prevState.runningTasks.length) {
+        scheduleRefresh(nextDelay());
     }
-}
-
-// 停止闲置状态刷新
-function stopIdleRefresh() {
-    if (idleRefreshInterval) {
-        clearInterval(idleRefreshInterval);
-        idleRefreshInterval = null;
+    if (state.useSponsorDeduction !== prevState.useSponsorDeduction && state.webappId) {
+        void changeSelectedModel(state.webappId, { previousValues: state.currentValues });
     }
-}
+});
 
 // RunningHub特有的changeSelectedModel实现（这里实际上是changeWebApp）
 export async function changeSelectedModel(webappId: string, options?: { previousValues?: Record<string, any> }) {

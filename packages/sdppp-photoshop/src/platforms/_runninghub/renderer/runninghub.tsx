@@ -407,7 +407,7 @@ function RunningHubRendererForm({
 
 function RunningHubStatusRow({ sponsorBalance }: { sponsorBalance: ReactNode | null }) {
     const { t } = useTranslation()
-    const { accountStatus, useSponsorDeduction, setUseSponsorDeduction, apiKey } = runninghubStore();
+    const { accountStatus, accountError, useSponsorDeduction, setUseSponsorDeduction, apiKey } = runninghubStore();
 
     const showAccountStatus = !!accountStatus && !!apiKey && !useSponsorDeduction;
     const showTaskCount = showAccountStatus && accountStatus.currentTaskCounts > 0;
@@ -423,6 +423,7 @@ function RunningHubStatusRow({ sponsorBalance }: { sponsorBalance: ReactNode | n
     return (
         <Flex justify='space-between' gap={16} align="center" style={{ color: 'var(--sdppp-host-text-color-secondary)', fontSize: '12px' }}>
             <Checkbox
+                style={{ flexShrink: 0 }}
                 checked={useSponsorDeduction}
                 onChange={(e) => setUseSponsorDeduction(e.target.checked)}
             >
@@ -430,6 +431,10 @@ function RunningHubStatusRow({ sponsorBalance }: { sponsorBalance: ReactNode | n
             </Checkbox>
             {useSponsorDeduction ? (
                 sponsorBalance
+            ) : apiKey && accountError ? (
+                <span role="status" style={{ color: 'var(--ant-color-warning, #e9a23b)' }}>
+                    {accountError}
+                </span>
             ) : (
                 showAccountStatus ? (
                     <Flex gap={12} align="center">
